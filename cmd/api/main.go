@@ -4,9 +4,9 @@ package main
 import (
 	"log"
 	"net/http"
-	"time"
 
 	"github.com/RosaLeaveMeAlone/todo-app/internal/handler"
+	"github.com/RosaLeaveMeAlone/todo-app/internal/server"
 )
 
 func main() {
@@ -15,15 +15,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", healthHandler)
 
-	srv := &http.Server{
-		Addr:              ":8080",
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	srv := server.New(":8080", mux)
 
-	log.Println("todo-app starting on :8080")
-
-	if err := srv.ListenAndServe(); err != nil {
+	if err := srv.Start(); err != nil {
 		log.Fatalf("server failed: %v", err)
 	}
 }
