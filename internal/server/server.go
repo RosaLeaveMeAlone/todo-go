@@ -4,7 +4,7 @@ package server
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,10 +23,11 @@ const (
 // Server wraps an http.Server and knows how to shut itself down cleanly.
 type Server struct {
 	httpServer *http.Server
+	logger     *slog.Logger
 }
 
 // New creates a Server listening on addr and serving handler.
-func New(addr string, handler http.Handler) *Server {
+func New(addr string, handler http.Handler, logger *slog.Logger) *Server {
 	return &Server{
 		httpServer: &http.Server{
 			Addr:              addr,
@@ -36,6 +37,7 @@ func New(addr string, handler http.Handler) *Server {
 			IdleTimeout:       idleTimeout,
 			ReadHeaderTimeout: readHeaderTimeout,
 		},
+		logger: logger,
 	}
 }
 
@@ -50,7 +52,7 @@ func (s *Server) Start() error {
 	serveErr := make(chan error, 1)
 
 	go func() {
-		log.Printf("server listening on %s", s.httpServer.Addr)
+		s.logger.Info("server listening", slog.String("addr", s.httpServer.Addr))
 
 		if err := s.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serveErr <- err
@@ -61,7 +63,7 @@ func (s *Server) Start() error {
 	case err := <-serveErr:
 		return err
 	case sig := <-quit:
-		log.Printf("signal received (%s), shutting down", sig)
+		s.logger.Info("signal received, shutting down", slog.String("signal", sig.String()))
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -71,7 +73,7 @@ func (s *Server) Start() error {
 		return err
 	}
 
-	log.Println("server stopped cleanly")
+	s.logger.Info("server stopped cleanly")
 
 	return nil
 }
