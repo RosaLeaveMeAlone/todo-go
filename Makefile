@@ -1,3 +1,7 @@
+# Load .env if present and pass every variable to the commands below.
+-include .env
+export
+
 # Variables
 APP_NAME=todo-app
 MAIN_PATH=./cmd/api

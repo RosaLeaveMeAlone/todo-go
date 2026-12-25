@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/RosaLeaveMeAlone/todo-app/internal/config"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/handler"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/logger"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/middlewares"
@@ -14,6 +15,8 @@ import (
 
 func main() {
 	log := logger.New(os.Stdout)
+
+	cfg := config.Load()
 
 	healthHandler := handler.NewHealthHandler(log)
 
@@ -25,7 +28,7 @@ func main() {
 		middlewares.Recovery(log),
 	)
 
-	srv := server.New(":8080", routes, log)
+	srv := server.New(":"+cfg.Port, routes, log)
 
 	if err := srv.Start(); err != nil {
 		log.Error("server failed", slog.Any("error", err))
