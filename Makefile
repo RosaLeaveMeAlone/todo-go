@@ -31,9 +31,9 @@ tidy:
 	go mod tidy
 	go mod verify
 
-## docker-up: start the development services in the background
+## docker-up: start the development services and wait until they are healthy
 docker-up:
-	docker compose up -d
+	docker compose up -d --wait
 
 ## docker-down: stop the development services
 docker-down:
