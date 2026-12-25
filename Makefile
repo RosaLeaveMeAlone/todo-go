@@ -5,8 +5,10 @@ export
 # Variables
 APP_NAME=todo-app
 MAIN_PATH=./cmd/api
+MIGRATE_PATH=./migrations
 
-.PHONY: run build test lint tidy help docker-up docker-down docker-logs db-shell
+.PHONY: run build test lint tidy help docker-up docker-down docker-logs db-shell \
+	migrate-create migrate-up migrate-down migrate-version
 
 ## run: start the application
 run:
@@ -44,6 +46,22 @@ docker-logs:
 ## db-shell: open a psql shell inside the database container
 db-shell:
 	docker compose exec postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
+
+## migrate-create: create a migration pair (usage: make migrate-create name=create_users)
+migrate-create:
+	migrate create -ext sql -dir $(MIGRATE_PATH) -seq $(name)
+
+## migrate-up: apply every pending migration
+migrate-up:
+	migrate -path $(MIGRATE_PATH) -database "$(DATABASE_URL)" up
+
+## migrate-down: revert the last migration
+migrate-down:
+	migrate -path $(MIGRATE_PATH) -database "$(DATABASE_URL)" down 1
+
+## migrate-version: show the migration the database is currently on
+migrate-version:
+	migrate -path $(MIGRATE_PATH) -database "$(DATABASE_URL)" version
 
 ## help: show this menu
 help:
