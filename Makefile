@@ -6,7 +6,7 @@ export
 APP_NAME=todo-app
 MAIN_PATH=./cmd/api
 
-.PHONY: run build test lint tidy help
+.PHONY: run build test lint tidy help docker-up docker-down docker-logs db-shell
 
 ## run: start the application
 run:
@@ -28,6 +28,22 @@ lint:
 tidy:
 	go mod tidy
 	go mod verify
+
+## docker-up: start the development services in the background
+docker-up:
+	docker compose up -d
+
+## docker-down: stop the development services
+docker-down:
+	docker compose down
+
+## docker-logs: follow the logs of every service
+docker-logs:
+	docker compose logs -f
+
+## db-shell: open a psql shell inside the database container
+db-shell:
+	docker compose exec postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB)
 
 ## help: show this menu
 help:
