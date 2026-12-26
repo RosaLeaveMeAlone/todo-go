@@ -12,4 +12,8 @@ var (
 	ErrInvalidCredentials = errors.New("email or password is incorrect")
 
 	ErrUserNotFound = errors.New("user not found")
+
+	// ErrInvalidResetToken covers unknown, expired and already spent tokens.
+	// Telling them apart would help someone probing stolen links.
+	ErrInvalidResetToken = errors.New("password reset token is invalid or has expired")
 )

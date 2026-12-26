@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/RosaLeaveMeAlone/todo-app/internal/auth"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/domain"
@@ -19,20 +20,43 @@ type UserRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.User, error)
 }
 
+// PasswordResetRepository stores the single-use tokens behind a password reset.
+type PasswordResetRepository interface {
+	Create(ctx context.Context, userID, tokenHash string, expiresAt time.Time) error
+	Redeem(ctx context.Context, tokenHash, newPasswordHash string) error
+}
+
+// Notifier delivers messages to users. The use case does not care whether that
+// means an email, an SMS or a line in the console.
+type Notifier interface {
+	SendPasswordReset(ctx context.Context, email, token string) error
+}
+
 // TokenIssuer signs the access tokens this package hands out.
 type TokenIssuer interface {
 	Generate(userID string) (string, error)
 }
 
-// AuthUseCase covers signing up and signing in.
+// resetTokenTTL is how long a password reset link stays usable. Short on
+// purpose: the token is a temporary stand-in for a password.
+const resetTokenTTL = time.Hour
+
+// AuthUseCase covers signing up, signing in and recovering an account.
 type AuthUseCase struct {
-	repo   UserRepository
-	tokens TokenIssuer
+	repo     UserRepository
+	resets   PasswordResetRepository
+	tokens   TokenIssuer
+	notifier Notifier
 }
 
 // NewAuthUseCase creates an AuthUseCase.
-func NewAuthUseCase(repo UserRepository, tokens TokenIssuer) *AuthUseCase {
-	return &AuthUseCase{repo: repo, tokens: tokens}
+func NewAuthUseCase(
+	repo UserRepository,
+	resets PasswordResetRepository,
+	tokens TokenIssuer,
+	notifier Notifier,
+) *AuthUseCase {
+	return &AuthUseCase{repo: repo, resets: resets, tokens: tokens, notifier: notifier}
 }
 
 // Register hashes the password, builds the entity and stores it. It returns
@@ -90,4 +114,46 @@ func (uc *AuthUseCase) Login(ctx context.Context, email, password string) (strin
 // CurrentUser returns the account behind an authenticated request.
 func (uc *AuthUseCase) CurrentUser(ctx context.Context, userID string) (*domain.User, error) {
 	return uc.repo.GetByID(ctx, userID)
+}
+
+// ForgotPassword issues a reset token and hands it to the notifier.
+//
+// It reports no error when the address is unknown. Answering differently would
+// turn this endpoint into a way of discovering which emails are registered,
+// which is exactly what Login goes out of its way to avoid.
+func (uc *AuthUseCase) ForgotPassword(ctx context.Context, email string) error {
+	user, err := uc.repo.GetByEmail(ctx, domain.NormalizeEmail(email))
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			return nil
+		}
+
+		return fmt.Errorf("looking up user: %w", err)
+	}
+
+	token, hash, err := auth.NewResetToken()
+	if err != nil {
+		return fmt.Errorf("creating reset token: %w", err)
+	}
+
+	if err := uc.resets.Create(ctx, user.ID, hash, time.Now().Add(resetTokenTTL)); err != nil {
+		return fmt.Errorf("storing reset token: %w", err)
+	}
+
+	if err := uc.notifier.SendPasswordReset(ctx, user.Email, token); err != nil {
+		return fmt.Errorf("sending reset token: %w", err)
+	}
+
+	return nil
+}
+
+// ResetPassword spends a token and sets a new password. It returns
+// domain.ErrInvalidResetToken when the token cannot be used.
+func (uc *AuthUseCase) ResetPassword(ctx context.Context, token, newPassword string) error {
+	hash, err := auth.HashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("hashing password: %w", err)
+	}
+
+	return uc.resets.Redeem(ctx, auth.HashResetToken(token), hash)
 }

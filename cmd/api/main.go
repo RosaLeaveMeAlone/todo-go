@@ -12,6 +12,7 @@ import (
 	"github.com/RosaLeaveMeAlone/todo-app/internal/handler"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/logger"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/middlewares"
+	"github.com/RosaLeaveMeAlone/todo-app/internal/notification"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/repository/postgres"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/server"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/usecase"
@@ -53,9 +54,11 @@ func main() {
 
 	// Adapters
 	userRepo := postgres.NewUserRepository(pool)
+	resetRepo := postgres.NewPasswordResetRepository(pool)
+	notifier := notification.NewConsoleNotifier(log)
 
 	// Application rules
-	authUC := usecase.NewAuthUseCase(userRepo, jwtManager)
+	authUC := usecase.NewAuthUseCase(userRepo, resetRepo, jwtManager, notifier)
 
 	// HTTP
 	validate := validator.New()
@@ -71,6 +74,8 @@ func main() {
 	mux.Handle("GET /health", healthHandler)
 	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
+	mux.HandleFunc("POST /api/v1/auth/forgot-password", authHandler.ForgotPassword)
+	mux.HandleFunc("POST /api/v1/auth/reset-password", authHandler.ResetPassword)
 	mux.Handle("/api/v1/", http.StripPrefix("/api/v1",
 		middlewares.Chain(protected, middlewares.RequireAuth(jwtManager, log)),
 	))

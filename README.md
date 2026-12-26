@@ -61,6 +61,37 @@ curl localhost:8080/health
 # {"status":"ok"}
 ```
 
+The `JWT_SECRET` in `.env.example` is a placeholder that only exists so the
+server starts. Generate a real one before using this anywhere else — the
+application refuses to start on anything shorter than 32 bytes:
+
+```bash
+openssl rand -base64 48
+```
+
+## API
+
+| Method | Path | Auth | |
+| --- | --- | --- | --- |
+| GET | `/health` | — | liveness check |
+| POST | `/api/v1/auth/register` | — | create an account |
+| POST | `/api/v1/auth/login` | — | exchange credentials for an access token |
+| GET | `/api/v1/auth/me` | Bearer | the account behind the token |
+| POST | `/api/v1/auth/forgot-password` | — | issue a single-use reset token |
+| POST | `/api/v1/auth/reset-password` | — | spend a token and set a new password |
+
+There is no mail adapter yet, so `forgot-password` does not send anything: the
+token is printed by the running server and meant to be copied from there.
+
+```json
+{"level":"WARN","msg":"password reset token issued (development notifier)",
+ "email":"joel@example.com","token":"FFRF3efNnkHv5_VY4gXdbMXI_LtVpCk_phKlcpjTdXY"}
+```
+
+Both `forgot-password` and `login` answer the same way whether or not the email
+is registered. That is deliberate: a different answer would turn either endpoint
+into a way of discovering which addresses have accounts.
+
 ## Make targets
 
 ```bash
@@ -79,6 +110,8 @@ make migrate-create name=create_users  # create a migration pair
 make migrate-up                        # apply pending migrations
 make migrate-down                      # revert the last one
 make migrate-version                   # show the current schema version
+
+make generate # regenerate the sqlc code after changing a .sql file
 ```
 
 ## Configuration

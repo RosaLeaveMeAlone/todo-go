@@ -17,6 +17,8 @@ type AuthUseCase interface {
 	Register(ctx context.Context, email, password, name string) (*domain.User, error)
 	Login(ctx context.Context, email, password string) (string, error)
 	CurrentUser(ctx context.Context, userID string) (*domain.User, error)
+	ForgotPassword(ctx context.Context, email string) error
+	ResetPassword(ctx context.Context, token, newPassword string) error
 }
 
 // Validator reports which fields of a payload are invalid.
@@ -65,6 +67,23 @@ type loginResponse struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int    `json:"expires_in"`
+}
+
+// forgotPasswordRequest is the body of POST /api/v1/auth/forgot-password.
+type forgotPasswordRequest struct {
+	Email string `json:"email" validate:"required,email,max=254"`
+}
+
+// resetPasswordRequest is the body of POST /api/v1/auth/reset-password. The new
+// password follows the same rules as a sign-up.
+type resetPasswordRequest struct {
+	Token       string `json:"token"        validate:"required"`
+	NewPassword string `json:"new_password" validate:"required,min=12,max=64"`
+}
+
+// messageResponse is returned by endpoints that have nothing to hand back.
+type messageResponse struct {
+	Message string `json:"message"`
 }
 
 // userResponse is what the API returns. It deliberately has no password field.
@@ -199,4 +218,66 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		Name:      user.Name,
 		CreatedAt: user.CreatedAt,
 	})
+}
+
+// ForgotPassword starts an account recovery.
+//
+// It answers 202 whether or not the address is registered, and says so in the
+// message. Confirming that an email exists here would undo the care Login takes
+// to keep that secret.
+func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
+	var req forgotPasswordRequest
+
+	if !decodeJSON(w, r, h.logger, &req) {
+		return
+	}
+
+	req.Email = strings.TrimSpace(req.Email)
+
+	if fields := h.validator.Validate(req); fields != nil {
+		writeFieldErrors(w, h.logger, fields)
+
+		return
+	}
+
+	if err := h.usecase.ForgotPassword(r.Context(), req.Email); err != nil {
+		h.logger.ErrorContext(r.Context(), "could not start a password reset", slog.Any("error", err))
+		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
+
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusAccepted, messageResponse{
+		Message: "if that email is registered, a reset token has been sent",
+	})
+}
+
+// ResetPassword finishes an account recovery.
+func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	var req resetPasswordRequest
+
+	if !decodeJSON(w, r, h.logger, &req) {
+		return
+	}
+
+	if fields := h.validator.Validate(req); fields != nil {
+		writeFieldErrors(w, h.logger, fields)
+
+		return
+	}
+
+	if err := h.usecase.ResetPassword(r.Context(), req.Token, req.NewPassword); err != nil {
+		if errors.Is(err, domain.ErrInvalidResetToken) {
+			writeError(w, h.logger, http.StatusBadRequest, err.Error())
+
+			return
+		}
+
+		h.logger.ErrorContext(r.Context(), "could not reset the password", slog.Any("error", err))
+		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
+
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusOK, messageResponse{Message: "password updated"})
 }
