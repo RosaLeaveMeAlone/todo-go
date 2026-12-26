@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/RosaLeaveMeAlone/todo-app/internal/auth"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/config"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/handler"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/logger"
@@ -16,6 +17,10 @@ import (
 	"github.com/RosaLeaveMeAlone/todo-app/internal/usecase"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/validator"
 )
+
+// maxRequestBody is generous for a JSON API: the largest payload here is a
+// sign-up form.
+const maxRequestBody = 1 << 20 // 1 MiB
 
 func main() {
 	log := logger.New(os.Stdout)
@@ -40,24 +45,32 @@ func main() {
 
 	log.Info("database connection established")
 
+	jwtManager, err := auth.NewJWTManager(cfg.JWTSecret, cfg.JWTTTL)
+	if err != nil {
+		log.Error("invalid jwt configuration", slog.Any("error", err))
+		os.Exit(1)
+	}
+
 	// Adapters
 	userRepo := postgres.NewUserRepository(pool)
 
 	// Application rules
-	userUC := usecase.NewUserUseCase(userRepo)
+	authUC := usecase.NewAuthUseCase(userRepo, jwtManager)
 
 	// HTTP
 	validate := validator.New()
 	healthHandler := handler.NewHealthHandler(log)
-	authHandler := handler.NewAuthHandler(userUC, validate, log)
+	authHandler := handler.NewAuthHandler(authUC, validate, log, cfg.JWTTTL)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", healthHandler)
 	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
+	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
 
 	routes := middlewares.Chain(mux,
 		middlewares.Logger(log),
 		middlewares.Recovery(log),
+		middlewares.MaxBodySize(maxRequestBody),
 	)
 
 	srv := server.New(":"+cfg.Port, routes, log)

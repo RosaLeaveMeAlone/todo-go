@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -120,4 +121,26 @@ func toUint32(n int) (uint32, error) {
 	}
 
 	return uint32(n), nil
+}
+
+// decoyHash is a real hash of a value nobody can log in with. It is built once,
+// the first time it is needed.
+var decoyHash = sync.OnceValue(func() string {
+	hash, err := HashPassword("this password belongs to no one")
+	if err != nil {
+		// HashPassword only fails when the system runs out of entropy, which
+		// would break every sign-up too.
+		return ""
+	}
+
+	return hash
+})
+
+// BurnTime does the same work VerifyPassword does, and throws the result away.
+//
+// Login must call it when the email is unknown. Otherwise answering "no such
+// user" is ~60 ms faster than answering "wrong password", and that gap alone
+// tells an attacker which addresses are registered.
+func BurnTime() {
+	_ = VerifyPassword("any password", decoyHash())
 }

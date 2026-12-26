@@ -43,24 +43,57 @@ func writeFieldErrors(w http.ResponseWriter, logger *slog.Logger, fields map[str
 	})
 }
 
-// decodeMessage explains why a request body could not be decoded. Saying "not
+// decodeJSON reads exactly one JSON object from the body into dst.
+//
+// It returns false when the body could not be used, having already written the
+// response, so callers only need: if !decodeJSON(...) { return }.
+func decodeJSON(w http.ResponseWriter, r *http.Request, logger *slog.Logger, dst any) bool {
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(dst); err != nil {
+		status, message := decodeFailure(err)
+		writeError(w, logger, status, message)
+
+		return false
+	}
+
+	// A second object means the client sent something we are not reading. The
+	// decoder would ignore it in silence, which is the kind of mismatch that
+	// turns into a security report later.
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, logger, http.StatusBadRequest,
+			"request body must contain a single JSON object")
+
+		return false
+	}
+
+	return true
+}
+
+// decodeFailure explains why a request body could not be decoded. Saying "not
 // valid JSON" for an unknown field would be misleading: the JSON parsed fine,
 // it just carried something the endpoint does not accept.
-func decodeMessage(err error) string {
-	var syntaxErr *json.SyntaxError
-
-	var typeErr *json.UnmarshalTypeError
+func decodeFailure(err error) (int, string) {
+	var (
+		syntaxErr *json.SyntaxError
+		typeErr   *json.UnmarshalTypeError
+		tooLarge  *http.MaxBytesError
+	)
 
 	switch {
+	case errors.As(err, &tooLarge):
+		return http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("request body must be %d bytes or less", tooLarge.Limit)
 	case errors.As(err, &syntaxErr), errors.Is(err, io.ErrUnexpectedEOF):
-		return "request body is not valid JSON"
+		return http.StatusBadRequest, "request body is not valid JSON"
 	case errors.Is(err, io.EOF):
-		return "request body is empty"
+		return http.StatusBadRequest, "request body is empty"
 	case errors.As(err, &typeErr):
-		return fmt.Sprintf("field %q has the wrong type", typeErr.Field)
+		return http.StatusBadRequest, fmt.Sprintf("field %q has the wrong type", typeErr.Field)
 	case strings.HasPrefix(err.Error(), "json: unknown field "):
-		return strings.TrimPrefix(err.Error(), "json: ")
+		return http.StatusBadRequest, strings.TrimPrefix(err.Error(), "json: ")
 	default:
-		return "request body could not be decoded"
+		return http.StatusBadRequest, "request body could not be decoded"
 	}
 }

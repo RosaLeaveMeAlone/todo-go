@@ -2,10 +2,10 @@ package handler
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/RosaLeaveMeAlone/todo-app/internal/domain"
@@ -14,6 +14,7 @@ import (
 // AuthUseCase is what this handler needs from the application layer.
 type AuthUseCase interface {
 	Register(ctx context.Context, email, password, name string) (*domain.User, error)
+	Login(ctx context.Context, email, password string) (string, error)
 }
 
 // Validator reports which fields of a payload are invalid.
@@ -26,11 +27,17 @@ type AuthHandler struct {
 	usecase   AuthUseCase
 	validator Validator
 	logger    *slog.Logger
+	tokenTTL  time.Duration
 }
 
 // NewAuthHandler creates an AuthHandler.
-func NewAuthHandler(usecase AuthUseCase, validator Validator, logger *slog.Logger) *AuthHandler {
-	return &AuthHandler{usecase: usecase, validator: validator, logger: logger}
+func NewAuthHandler(
+	usecase AuthUseCase,
+	validator Validator,
+	logger *slog.Logger,
+	tokenTTL time.Duration,
+) *AuthHandler {
+	return &AuthHandler{usecase: usecase, validator: validator, logger: logger, tokenTTL: tokenTTL}
 }
 
 // registerRequest is the body of POST /api/v1/auth/register.
@@ -38,9 +45,24 @@ func NewAuthHandler(usecase AuthUseCase, validator Validator, logger *slog.Logge
 // The password rules follow OWASP ASVS: a 12 character minimum and no
 // composition rules, because length protects better than forced symbols.
 type registerRequest struct {
-	Email    string `json:"email"    validate:"required,email"`
+	Email    string `json:"email"    validate:"required,email,max=254"`
 	Password string `json:"password" validate:"required,min=12,max=64"`
 	Name     string `json:"name"     validate:"required,min=1,max=100"`
+}
+
+// loginRequest is the body of POST /api/v1/auth/login. It carries no length
+// rules: the stored password was validated when it was created, and rejecting a
+// short attempt early would only leak how the rules changed over time.
+type loginRequest struct {
+	Email    string `json:"email"    validate:"required,email,max=254"`
+	Password string `json:"password" validate:"required"`
+}
+
+// loginResponse carries the access token.
+type loginResponse struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int    `json:"expires_in"`
 }
 
 // userResponse is what the API returns. It deliberately has no password field.
@@ -55,14 +77,15 @@ type userResponse struct {
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req registerRequest
 
-	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields()
-
-	if err := decoder.Decode(&req); err != nil {
-		writeError(w, h.logger, http.StatusBadRequest, decodeMessage(err))
-
+	if !decodeJSON(w, r, h.logger, &req) {
 		return
 	}
+
+	// Surrounding spaces are a copy-and-paste artefact, not a typo worth
+	// rejecting. The password is left untouched: a space there may be
+	// deliberate.
+	req.Email = strings.TrimSpace(req.Email)
+	req.Name = strings.TrimSpace(req.Name)
 
 	if fields := h.validator.Validate(req); fields != nil {
 		writeFieldErrors(w, h.logger, fields)
@@ -89,12 +112,52 @@ func (h *AuthHandler) writeRegisterError(w http.ResponseWriter, r *http.Request,
 	switch {
 	case errors.Is(err, domain.ErrEmailTaken):
 		writeError(w, h.logger, http.StatusConflict, "email is already registered")
-	case errors.Is(err, domain.ErrEmptyEmail),
-		errors.Is(err, domain.ErrInvalidEmail),
-		errors.Is(err, domain.ErrEmptyName):
-		writeError(w, h.logger, http.StatusUnprocessableEntity, err.Error())
+	// The validator catches these first for HTTP traffic. They stay here as a
+	// net for any other caller, and report the same shape so a client only ever
+	// parses one.
+	case errors.Is(err, domain.ErrEmptyEmail), errors.Is(err, domain.ErrInvalidEmail):
+		writeFieldErrors(w, h.logger, map[string]string{"email": err.Error()})
+	case errors.Is(err, domain.ErrEmptyName):
+		writeFieldErrors(w, h.logger, map[string]string{"name": err.Error()})
 	default:
 		h.logger.ErrorContext(r.Context(), "could not register user", slog.Any("error", err))
 		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
 	}
+}
+
+// Login exchanges credentials for an access token.
+func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
+	var req loginRequest
+
+	if !decodeJSON(w, r, h.logger, &req) {
+		return
+	}
+
+	req.Email = strings.TrimSpace(req.Email)
+
+	if fields := h.validator.Validate(req); fields != nil {
+		writeFieldErrors(w, h.logger, fields)
+
+		return
+	}
+
+	token, err := h.usecase.Login(r.Context(), req.Email, req.Password)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			writeError(w, h.logger, http.StatusUnauthorized, err.Error())
+
+			return
+		}
+
+		h.logger.ErrorContext(r.Context(), "could not log user in", slog.Any("error", err))
+		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
+
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusOK, loginResponse{
+		AccessToken: token,
+		TokenType:   "Bearer",
+		ExpiresIn:   int(h.tokenTTL.Seconds()),
+	})
 }

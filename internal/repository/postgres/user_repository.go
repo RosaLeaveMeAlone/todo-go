@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -76,4 +77,19 @@ func uuidToString(id pgtype.UUID) string {
 	}
 
 	return text
+}
+
+// GetByEmail looks a user up by address. It returns domain.ErrUserNotFound when
+// there is no match, so callers never have to know about pgx.
+func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
+	row, err := r.queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrUserNotFound
+		}
+
+		return nil, fmt.Errorf("selecting user by email: %w", err)
+	}
+
+	return toDomainUser(row), nil
 }
