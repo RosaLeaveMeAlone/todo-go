@@ -55,20 +55,28 @@ func main() {
 	// Adapters
 	userRepo := postgres.NewUserRepository(pool)
 	resetRepo := postgres.NewPasswordResetRepository(pool)
+	taskRepo := postgres.NewTaskRepository(pool)
 	notifier := notification.NewConsoleNotifier(log)
 
 	// Application rules
 	authUC := usecase.NewAuthUseCase(userRepo, resetRepo, jwtManager, notifier)
+	taskUC := usecase.NewTaskUseCase(taskRepo)
 
 	// HTTP
 	validate := validator.New()
 	healthHandler := handler.NewHealthHandler(log)
 	authHandler := handler.NewAuthHandler(authUC, validate, log, cfg.JWTTTL)
+	taskHandler := handler.NewTaskHandler(taskUC, validate, log)
 
 	// Routes that need a valid token. Grouping them means a new endpoint is
 	// protected by being registered here, instead of by remembering to wrap it.
 	protected := http.NewServeMux()
 	protected.HandleFunc("GET /auth/me", authHandler.Me)
+	protected.HandleFunc("POST /tasks", taskHandler.Create)
+	protected.HandleFunc("GET /tasks", taskHandler.List)
+	protected.HandleFunc("GET /tasks/{id}", taskHandler.Get)
+	protected.HandleFunc("PATCH /tasks/{id}", taskHandler.Update)
+	protected.HandleFunc("DELETE /tasks/{id}", taskHandler.Delete)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", healthHandler)

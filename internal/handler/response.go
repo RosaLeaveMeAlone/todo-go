@@ -18,12 +18,15 @@ type errorResponse struct {
 }
 
 func writeJSON(w http.ResponseWriter, logger *slog.Logger, status int, payload any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-
+	// A 204 carries no body, so announcing a type for it would be noise.
 	if payload == nil {
+		w.WriteHeader(status)
+
 		return
 	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
 
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		// The status line is already on the wire, so recording it is all that

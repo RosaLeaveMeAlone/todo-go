@@ -17,6 +17,16 @@ type PasswordResetToken struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type Task struct {
+	ID          pgtype.UUID
+	UserID      pgtype.UUID
+	Title       string
+	Description string
+	Done        bool
+	CreatedAt   pgtype.Timestamptz
+	UpdatedAt   pgtype.Timestamptz
+}
+
 type User struct {
 	ID           pgtype.UUID
 	Email        string
