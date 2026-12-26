@@ -9,12 +9,14 @@ import (
 	"time"
 
 	"github.com/RosaLeaveMeAlone/todo-app/internal/domain"
+	"github.com/RosaLeaveMeAlone/todo-app/internal/middlewares"
 )
 
 // AuthUseCase is what this handler needs from the application layer.
 type AuthUseCase interface {
 	Register(ctx context.Context, email, password, name string) (*domain.User, error)
 	Login(ctx context.Context, email, password string) (string, error)
+	CurrentUser(ctx context.Context, userID string) (*domain.User, error)
 }
 
 // Validator reports which fields of a payload are invalid.
@@ -159,5 +161,42 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		AccessToken: token,
 		TokenType:   "Bearer",
 		ExpiresIn:   int(h.tokenTTL.Seconds()),
+	})
+}
+
+// Me returns the account behind the access token.
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middlewares.UserIDFromContext(r.Context())
+	if !ok {
+		// Reaching this means the route was registered without RequireAuth.
+		// That is a wiring mistake, not a client error, so it is logged loudly
+		// and answered with a 500 rather than a 401.
+		h.logger.ErrorContext(r.Context(), "route is missing the auth middleware",
+			slog.String("path", r.URL.Path))
+		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
+
+		return
+	}
+
+	user, err := h.usecase.CurrentUser(r.Context(), userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			// The token is valid but the account is gone.
+			writeError(w, h.logger, http.StatusUnauthorized, "a valid access token is required")
+
+			return
+		}
+
+		h.logger.ErrorContext(r.Context(), "could not load the current user", slog.Any("error", err))
+		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
+
+		return
+	}
+
+	writeJSON(w, h.logger, http.StatusOK, userResponse{
+		ID:        user.ID,
+		Email:     user.Email,
+		Name:      user.Name,
+		CreatedAt: user.CreatedAt,
 	})
 }

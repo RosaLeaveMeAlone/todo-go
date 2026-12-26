@@ -62,10 +62,18 @@ func main() {
 	healthHandler := handler.NewHealthHandler(log)
 	authHandler := handler.NewAuthHandler(authUC, validate, log, cfg.JWTTTL)
 
+	// Routes that need a valid token. Grouping them means a new endpoint is
+	// protected by being registered here, instead of by remembering to wrap it.
+	protected := http.NewServeMux()
+	protected.HandleFunc("GET /auth/me", authHandler.Me)
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", healthHandler)
 	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
 	mux.HandleFunc("POST /api/v1/auth/login", authHandler.Login)
+	mux.Handle("/api/v1/", http.StripPrefix("/api/v1",
+		middlewares.Chain(protected, middlewares.RequireAuth(jwtManager, log)),
+	))
 
 	routes := middlewares.Chain(mux,
 		middlewares.Logger(log),

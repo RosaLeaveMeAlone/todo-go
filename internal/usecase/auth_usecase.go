@@ -16,6 +16,7 @@ import (
 type UserRepository interface {
 	Create(ctx context.Context, user *domain.User) (*domain.User, error)
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
+	GetByID(ctx context.Context, id string) (*domain.User, error)
 }
 
 // TokenIssuer signs the access tokens this package hands out.
@@ -84,4 +85,9 @@ func (uc *AuthUseCase) Login(ctx context.Context, email, password string) (strin
 	}
 
 	return token, nil
+}
+
+// CurrentUser returns the account behind an authenticated request.
+func (uc *AuthUseCase) CurrentUser(ctx context.Context, userID string) (*domain.User, error) {
+	return uc.repo.GetByID(ctx, userID)
 }

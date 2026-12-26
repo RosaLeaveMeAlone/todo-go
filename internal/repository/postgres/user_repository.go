@@ -93,3 +93,25 @@ func (r *UserRepository) GetByEmail(ctx context.Context, email string) (*domain.
 
 	return toDomainUser(row), nil
 }
+
+// GetByID looks a user up by identifier. It returns domain.ErrUserNotFound when
+// there is no match.
+func (r *UserRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
+	var uuid pgtype.UUID
+	if err := uuid.Scan(id); err != nil {
+		// The ID comes from a token we signed, so a malformed one means the
+		// row it pointed at is gone or the token is forged.
+		return nil, domain.ErrUserNotFound
+	}
+
+	row, err := r.queries.GetUserByID(ctx, uuid)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrUserNotFound
+		}
+
+		return nil, fmt.Errorf("selecting user by id: %w", err)
+	}
+
+	return toDomainUser(row), nil
+}
