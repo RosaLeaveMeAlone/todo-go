@@ -13,6 +13,8 @@ import (
 	"github.com/RosaLeaveMeAlone/todo-app/internal/middlewares"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/repository/postgres"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/server"
+	"github.com/RosaLeaveMeAlone/todo-app/internal/usecase"
+	"github.com/RosaLeaveMeAlone/todo-app/internal/validator"
 )
 
 func main() {
@@ -38,10 +40,20 @@ func main() {
 
 	log.Info("database connection established")
 
+	// Adapters
+	userRepo := postgres.NewUserRepository(pool)
+
+	// Application rules
+	userUC := usecase.NewUserUseCase(userRepo)
+
+	// HTTP
+	validate := validator.New()
 	healthHandler := handler.NewHealthHandler(log)
+	authHandler := handler.NewAuthHandler(userUC, validate, log)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", healthHandler)
+	mux.HandleFunc("POST /api/v1/auth/register", authHandler.Register)
 
 	routes := middlewares.Chain(mux,
 		middlewares.Logger(log),

@@ -20,6 +20,12 @@ linters:
       - path: "_test.go"
         linters:
           - gosec
+      # sqlc output is not ours to style.
+      - path: "internal/repository/postgres/generated"
+        linters:
+          - revive
+          - gosec
+          - staticcheck
 
 formatters:
   enable:

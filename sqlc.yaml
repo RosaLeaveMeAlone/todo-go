@@ -1,0 +1,17 @@
+version: "2"
+sql:
+  - engine: "postgresql"
+    # sqlc reads the migrations to learn the schema, so every query is checked
+    # against the real tables at generation time.
+    schema: "migrations/"
+    queries: "internal/repository/postgres/queries/"
+    gen:
+      go:
+        package: "generated"
+        out: "internal/repository/postgres/generated/"
+        sql_package: "pgx/v5"
+        # No JSON tags: these are database rows, not API responses. Serialising
+        # them directly would leak columns such as password_hash.
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+        emit_empty_slices: true

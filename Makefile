@@ -8,7 +8,7 @@ MAIN_PATH=./cmd/api
 MIGRATE_PATH=./migrations
 
 .PHONY: run build test lint tidy help docker-up docker-down docker-logs db-shell \
-	migrate-create migrate-up migrate-down migrate-version
+	migrate-create migrate-up migrate-down migrate-version generate
 
 ## run: start the application
 run:
@@ -62,6 +62,10 @@ migrate-down:
 ## migrate-version: show the migration the database is currently on
 migrate-version:
 	migrate -path $(MIGRATE_PATH) -database "$(DATABASE_URL)" version
+
+## generate: regenerate the sqlc code from the SQL queries
+generate:
+	sqlc generate
 
 ## help: show this menu
 help:
