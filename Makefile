@@ -8,7 +8,8 @@ MAIN_PATH=./cmd/api
 MIGRATE_PATH=./migrations
 
 .PHONY: run build test lint tidy help docker-up docker-down docker-logs db-shell \
-	migrate-create migrate-up migrate-down migrate-version generate
+	migrate-create migrate-up migrate-down migrate-version generate \
+	docker-app docker-migrate
 
 ## run: start the application
 run:
@@ -35,9 +36,17 @@ tidy:
 docker-up:
 	docker compose up -d --wait
 
+## docker-app: build and run everything in Docker, including the API
+docker-app:
+	docker compose --profile app up -d --build --wait
+
+## docker-migrate: apply the migrations from a container, no local tools needed
+docker-migrate:
+	docker compose --profile tools run --rm migrate up
+
 ## docker-down: stop the development services
 docker-down:
-	docker compose down
+	docker compose --profile app --profile tools down
 
 ## docker-logs: follow the logs of every service
 docker-logs:

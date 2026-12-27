@@ -1,0 +1,15 @@
+.git
+.github
+bin/
+*_test.go
+
+# Never let a local secret end up baked into an image layer.
+.env
+
+README.md
+Makefile
+docker-compose.yml
+Dockerfile
+.dockerignore
+.golangci.yml
+.gitignore

@@ -17,5 +17,42 @@ services:
       timeout: 5s
       retries: 5
 
+  # Behind a profile so `make docker-up` still starts only the database: the
+  # usual loop is the API running on the host with `make run`, which would
+  # fight this container for port 8080.
+  api:
+    build: .
+    image: todo-app
+    container_name: todo_app_api
+    profiles: ["app"]
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      # Inside the compose network the database answers to its service name,
+      # not to localhost. Built from the same variables as the container above
+      # so there is only one place to change a credential.
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Runs the migrations without anyone having to install golang-migrate.
+  # `make docker-migrate` invokes it; it never starts on its own.
+  migrate:
+    image: migrate/migrate
+    profiles: ["tools"]
+    volumes:
+      - ./migrations:/migrations
+    entrypoint:
+      - migrate
+      - -path=/migrations
+      - -database=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:
