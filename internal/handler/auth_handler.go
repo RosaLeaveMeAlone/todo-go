@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/RosaLeaveMeAlone/todo-app/internal/domain"
-	"github.com/RosaLeaveMeAlone/todo-app/internal/middlewares"
 )
 
 // AuthUseCase is what this handler needs from the application layer.
@@ -21,17 +20,12 @@ type AuthUseCase interface {
 	ResetPassword(ctx context.Context, token, newPassword string) error
 }
 
-// Validator reports which fields of a payload are invalid.
-type Validator interface {
-	Validate(payload any) map[string]string
-}
-
 // AuthHandler exposes the authentication endpoints.
 type AuthHandler struct {
-	usecase   AuthUseCase
-	validator Validator
-	logger    *slog.Logger
-	tokenTTL  time.Duration
+	base
+
+	usecase  AuthUseCase
+	tokenTTL time.Duration
 }
 
 // NewAuthHandler creates an AuthHandler.
@@ -41,7 +35,11 @@ func NewAuthHandler(
 	logger *slog.Logger,
 	tokenTTL time.Duration,
 ) *AuthHandler {
-	return &AuthHandler{usecase: usecase, validator: validator, logger: logger, tokenTTL: tokenTTL}
+	return &AuthHandler{
+		base:     base{logger: logger, validator: validator},
+		usecase:  usecase,
+		tokenTTL: tokenTTL,
+	}
 }
 
 // registerRequest is the body of POST /api/v1/auth/register.
@@ -184,19 +182,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 // Me returns the account behind the access token.
-func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
-	userID, ok := middlewares.UserIDFromContext(r.Context())
-	if !ok {
-		// Reaching this means the route was registered without RequireAuth.
-		// That is a wiring mistake, not a client error, so it is logged loudly
-		// and answered with a 500 rather than a 401.
-		h.logger.ErrorContext(r.Context(), "route is missing the auth middleware",
-			slog.String("path", r.URL.Path))
-		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
-
-		return
-	}
-
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request, userID string) {
 	user, err := h.usecase.CurrentUser(r.Context(), userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) {

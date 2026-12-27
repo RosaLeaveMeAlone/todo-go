@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/RosaLeaveMeAlone/todo-app/internal/domain"
-	"github.com/RosaLeaveMeAlone/todo-app/internal/middlewares"
 	"github.com/RosaLeaveMeAlone/todo-app/internal/usecase"
 )
 
@@ -31,14 +30,17 @@ type TaskUseCase interface {
 
 // TaskHandler exposes the task endpoints.
 type TaskHandler struct {
-	usecase   TaskUseCase
-	validator Validator
-	logger    *slog.Logger
+	base
+
+	usecase TaskUseCase
 }
 
 // NewTaskHandler creates a TaskHandler.
 func NewTaskHandler(usecase TaskUseCase, validator Validator, logger *slog.Logger) *TaskHandler {
-	return &TaskHandler{usecase: usecase, validator: validator, logger: logger}
+	return &TaskHandler{
+		base:    base{logger: logger, validator: validator},
+		usecase: usecase,
+	}
 }
 
 type createTaskRequest struct {
@@ -75,12 +77,7 @@ type taskListResponse struct {
 }
 
 // Create stores a new task for the authenticated user.
-func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
-	userID, ok := h.requireUser(w, r)
-	if !ok {
-		return
-	}
-
+func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request, userID string) {
 	var req createTaskRequest
 
 	if !decodeJSON(w, r, h.logger, &req) {
@@ -104,12 +101,7 @@ func (h *TaskHandler) Create(w http.ResponseWriter, r *http.Request) {
 }
 
 // List returns a page of the user's tasks.
-func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
-	userID, ok := h.requireUser(w, r)
-	if !ok {
-		return
-	}
-
+func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request, userID string) {
 	page, perPage := pagination(r)
 
 	done, err := doneFilter(r)
@@ -141,12 +133,7 @@ func (h *TaskHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 // Get returns one of the user's tasks.
-func (h *TaskHandler) Get(w http.ResponseWriter, r *http.Request) {
-	userID, ok := h.requireUser(w, r)
-	if !ok {
-		return
-	}
-
+func (h *TaskHandler) Get(w http.ResponseWriter, r *http.Request, userID string) {
 	task, err := h.usecase.Get(r.Context(), r.PathValue("id"), userID)
 	if err != nil {
 		h.writeTaskError(w, r, err)
@@ -158,12 +145,7 @@ func (h *TaskHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 // Update changes the fields a PATCH actually sent.
-func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
-	userID, ok := h.requireUser(w, r)
-	if !ok {
-		return
-	}
-
+func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request, userID string) {
 	var req updateTaskRequest
 
 	if !decodeJSON(w, r, h.logger, &req) {
@@ -200,12 +182,7 @@ func (h *TaskHandler) Update(w http.ResponseWriter, r *http.Request) {
 }
 
 // Delete removes one of the user's tasks.
-func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	userID, ok := h.requireUser(w, r)
-	if !ok {
-		return
-	}
-
+func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request, userID string) {
 	if err := h.usecase.Delete(r.Context(), r.PathValue("id"), userID); err != nil {
 		h.writeTaskError(w, r, err)
 
@@ -213,22 +190,6 @@ func (h *TaskHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, h.logger, http.StatusNoContent, nil)
-}
-
-// requireUser pulls the authenticated user out of the context. A missing one
-// means the route was registered without RequireAuth, which is a wiring
-// mistake and not something the client did.
-func (h *TaskHandler) requireUser(w http.ResponseWriter, r *http.Request) (string, bool) {
-	userID, ok := middlewares.UserIDFromContext(r.Context())
-	if !ok {
-		h.logger.ErrorContext(r.Context(), "route is missing the auth middleware",
-			slog.String("path", r.URL.Path))
-		writeError(w, h.logger, http.StatusInternalServerError, "internal server error")
-
-		return "", false
-	}
-
-	return userID, true
 }
 
 func (h *TaskHandler) writeTaskError(w http.ResponseWriter, r *http.Request, err error) {

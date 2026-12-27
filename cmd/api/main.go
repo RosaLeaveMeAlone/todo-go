@@ -71,12 +71,12 @@ func main() {
 	// Routes that need a valid token. Grouping them means a new endpoint is
 	// protected by being registered here, instead of by remembering to wrap it.
 	protected := http.NewServeMux()
-	protected.HandleFunc("GET /auth/me", authHandler.Me)
-	protected.HandleFunc("POST /tasks", taskHandler.Create)
-	protected.HandleFunc("GET /tasks", taskHandler.List)
-	protected.HandleFunc("GET /tasks/{id}", taskHandler.Get)
-	protected.HandleFunc("PATCH /tasks/{id}", taskHandler.Update)
-	protected.HandleFunc("DELETE /tasks/{id}", taskHandler.Delete)
+	protected.Handle("GET /auth/me", authHandler.Authed(authHandler.Me))
+	protected.Handle("POST /tasks", taskHandler.Authed(taskHandler.Create))
+	protected.Handle("GET /tasks", taskHandler.Authed(taskHandler.List))
+	protected.Handle("GET /tasks/{id}", taskHandler.Authed(taskHandler.Get))
+	protected.Handle("PATCH /tasks/{id}", taskHandler.Authed(taskHandler.Update))
+	protected.Handle("DELETE /tasks/{id}", taskHandler.Authed(taskHandler.Delete))
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", healthHandler)
